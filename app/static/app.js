@@ -380,6 +380,16 @@ $("#btn-next").addEventListener("click", () => stepSentence(1));
 $("#btn-repeat").addEventListener("click", repeatSentence);
 $("#btn-autopause").addEventListener("click", toggleAutoPause);
 $("#btn-toggle-tgt").addEventListener("click", toggleTranslation);
+$("#btn-wide").addEventListener("click", toggleWide);
+
+function toggleWide(force) {
+  const wide = typeof force === "boolean" ? force : !$("#view-watch").classList.contains("wide");
+  $("#view-watch").classList.toggle("wide", wide);
+  $("#btn-wide").classList.toggle("on", wide);
+  localStorage.setItem("dsl-wide", wide ? "1" : "0");
+  if (!wide) document.querySelector(".line.active")?.scrollIntoView({ block: "center" });
+}
+toggleWide(localStorage.getItem("dsl-wide") === "1");
 $("#caption-tgt").addEventListener("click", () => { if (!state.showTgt) toggleTranslation(); });
 $("#speed").addEventListener("change", (e) => state.playerReady && state.player.setPlaybackRate(parseFloat(e.target.value)));
 $("#btn-explain").addEventListener("click", explainSentence);
@@ -400,7 +410,7 @@ document.addEventListener("keydown", (e) => {
   if ($("#view-watch").hidden || e.target.matches("input, select, textarea") || e.ctrlKey || e.metaKey || e.altKey) return;
   const actions = {
     " ": togglePlay, ArrowLeft: () => stepSentence(-1), ArrowRight: () => stepSentence(1),
-    r: repeatSentence, a: toggleAutoPause, t: toggleTranslation, e: explainSentence,
+    r: repeatSentence, a: toggleAutoPause, t: toggleTranslation, e: explainSentence, w: toggleWide,
     Escape: () => { hideWordCard(); closeModal(); },
   };
   const fn = actions[e.key.length === 1 ? e.key.toLowerCase() : e.key];
