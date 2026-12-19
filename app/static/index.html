@@ -35,48 +35,48 @@
     </section>
   </main>
 
-  <!-- PLAYER -->
-  <main id="view-watch" class="view watch" hidden>
-    <div class="stage">
-      <div class="player-wrap"><div id="player"></div></div>
+  <!-- PLAYER (full screen, focus on the subtitles) -->
+  <main id="view-watch" class="watch" hidden>
+    <a href="#/" class="back fade" title="رجوع">→</a>
 
-      <div id="job-banner" class="banner info" hidden>
-        <div id="job-message"></div>
-        <div class="progress"><div id="job-progress"></div></div>
-        <button id="job-retry" class="ghost" hidden>حاول تاني</button>
+    <div class="player-area"><div id="player"></div></div>
+
+    <section class="bottom">
+      <div id="job-banner" class="job" hidden>
+        <div class="job-bar"><div id="job-progress"></div></div>
+        <span id="job-message"></span>
+        <button id="job-retry" class="link" hidden>حاول تاني</button>
       </div>
 
       <div class="caption-card">
-        <div class="caption-tools">
-          <span id="caption-time" class="muted" dir="ltr">0:00</span>
-          <span class="spacer"></span>
-          <button id="btn-explain" class="icon" title="اشرح الجملة (E)">✨</button>
-        </div>
         <p id="caption-src" class="caption-src" dir="ltr"></p>
         <p id="caption-tgt" class="caption-tgt"></p>
       </div>
 
-      <div class="controls" dir="ltr">
-        <button id="btn-autopause" class="icon toggle" title="وقف بعد كل جملة (A)">⏸︎┆</button>
+      <div class="controls fade" dir="ltr">
+        <button id="btn-list" class="icon toggle" title="النص كله (L)">☰</button>
+        <button id="btn-explain" class="icon" title="اشرح الجملة (E)">✨</button>
+        <span class="spacer"></span>
         <button id="btn-prev" class="icon" title="الجملة اللي فاتت (←)">⏮</button>
         <button id="btn-play" class="play" title="تشغيل / إيقاف (Space)">▶</button>
         <button id="btn-next" class="icon" title="الجملة الجاية (→)">⏭</button>
         <button id="btn-repeat" class="icon" title="عيد الجملة (R)">↻</button>
+        <span class="spacer"></span>
         <select id="speed" title="السرعة">
           <option value="0.5">0.5x</option>
           <option value="0.75">0.75x</option>
           <option value="1" selected>1x</option>
           <option value="1.25">1.25x</option>
         </select>
+        <button id="btn-autopause" class="icon toggle" title="وقف بعد كل جملة (A)">⏸︎</button>
         <button id="btn-toggle-tgt" class="icon toggle on" title="اظهر/اخفي الترجمة (T)">ع</button>
-        <button id="btn-wide" class="icon toggle" title="شاشة أكبر: اخفي النص الجانبي (W)">⛶</button>
       </div>
-      <p class="hint">Space تشغيل/إيقاف · ← → الجمل · R إعادة · A وقف بعد كل جملة · T إخفاء الترجمة · W شاشة أكبر · دوس على أي كلمة لمعناها</p>
-    </div>
+    </section>
 
-    <aside class="transcript">
+    <aside id="transcript" class="transcript" hidden>
       <div class="transcript-head">
         <h3 id="watch-title">النص</h3>
+        <button id="transcript-close" class="icon small">✕</button>
       </div>
       <div id="transcript-list" class="transcript-list"></div>
     </aside>

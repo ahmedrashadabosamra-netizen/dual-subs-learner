@@ -62,6 +62,7 @@ function route() {
   clearTimeout(state.pollTimer);
   hideWordCard();
   for (const v of ["home", "watch", "vocab"]) $(`#view-${v}`).hidden = true;
+  document.body.classList.toggle("watching", parts[0] === "watch");
   document.querySelectorAll("[data-nav]").forEach((a) => a.classList.remove("active"));
 
   if (parts[0] === "watch" && parts[1]) {
@@ -319,7 +320,6 @@ function renderCaption(onlyTranslation = false) {
     }
     html += esc(seg.text.slice(last));
     $("#caption-src").innerHTML = html;
-    $("#caption-time").textContent = fmtTime(seg.start);
   }
   const tgt = $("#caption-tgt");
   tgt.textContent = seg.translation || "…";
@@ -335,7 +335,7 @@ function setActive(idx) {
   const line = document.querySelector(`.line[data-idx="${idx}"]`);
   if (line) {
     line.classList.add("active");
-    if (Date.now() - state.lastUserScroll > 4000) line.scrollIntoView({ block: "center", behavior: "smooth" });
+    if (!$("#transcript").hidden && Date.now() - state.lastUserScroll > 4000) line.scrollIntoView({ block: "center", behavior: "smooth" });
   }
 }
 
@@ -380,16 +380,28 @@ $("#btn-next").addEventListener("click", () => stepSentence(1));
 $("#btn-repeat").addEventListener("click", repeatSentence);
 $("#btn-autopause").addEventListener("click", toggleAutoPause);
 $("#btn-toggle-tgt").addEventListener("click", toggleTranslation);
-$("#btn-wide").addEventListener("click", toggleWide);
+$("#btn-list").addEventListener("click", () => toggleTranscript());
+$("#transcript-close").addEventListener("click", () => toggleTranscript(false));
 
-function toggleWide(force) {
-  const wide = typeof force === "boolean" ? force : !$("#view-watch").classList.contains("wide");
-  $("#view-watch").classList.toggle("wide", wide);
-  $("#btn-wide").classList.toggle("on", wide);
-  localStorage.setItem("dsl-wide", wide ? "1" : "0");
-  if (!wide) document.querySelector(".line.active")?.scrollIntoView({ block: "center" });
+function toggleTranscript(force) {
+  const open = typeof force === "boolean" ? force : $("#transcript").hidden;
+  $("#transcript").hidden = !open;
+  $("#btn-list").classList.toggle("on", open);
+  document.body.classList.toggle("list-open", open);
+  if (open) document.querySelector(".line.active")?.scrollIntoView({ block: "center" });
 }
-toggleWide(localStorage.getItem("dsl-wide") === "1");
+
+// Controls fade away while you watch; moving the mouse brings them back.
+let idleTimer = null;
+function wake() {
+  document.body.classList.remove("idle");
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => {
+    if (!document.querySelector(".controls:hover, #word-card:not([hidden]), #modal:not([hidden])")) document.body.classList.add("idle");
+  }, 2500);
+}
+document.addEventListener("mousemove", wake);
+document.addEventListener("keydown", wake);
 $("#caption-tgt").addEventListener("click", () => { if (!state.showTgt) toggleTranslation(); });
 $("#speed").addEventListener("change", (e) => state.playerReady && state.player.setPlaybackRate(parseFloat(e.target.value)));
 $("#btn-explain").addEventListener("click", explainSentence);
@@ -410,8 +422,8 @@ document.addEventListener("keydown", (e) => {
   if ($("#view-watch").hidden || e.target.matches("input, select, textarea") || e.ctrlKey || e.metaKey || e.altKey) return;
   const actions = {
     " ": togglePlay, ArrowLeft: () => stepSentence(-1), ArrowRight: () => stepSentence(1),
-    r: repeatSentence, a: toggleAutoPause, t: toggleTranslation, e: explainSentence, w: toggleWide,
-    Escape: () => { hideWordCard(); closeModal(); },
+    r: repeatSentence, a: toggleAutoPause, t: toggleTranslation, e: explainSentence, l: () => toggleTranscript(),
+    Escape: () => { hideWordCard(); closeModal(); toggleTranscript(false); },
   };
   const fn = actions[e.key.length === 1 ? e.key.toLowerCase() : e.key];
   if (fn) { e.preventDefault(); fn(); }
