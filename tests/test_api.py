@@ -189,3 +189,11 @@ def test_smart_split_for_auto_captions(client, monkeypatch):
     # the fake model ends a sentence every 3 fragments
     assert len(v["segments"]) == 10
     assert v["segments"][0]["text"] == "Word0 and more word1 and more word2 and more"
+
+
+def test_translate_line_for_extension(client):
+    r = client.post("/api/translate/line", json={"text": "  We need  to deploy the fix. ", "context": ["Hi."]}).json()
+    assert r["translation"] == "ترجمة: We need to deploy the fix."
+    again = client.post("/api/translate/line", json={"text": "We need to deploy the fix."}).json()
+    assert again == r  # cached
+    assert client.post("/api/translate/line", json={"text": "   "}).json() == {"translation": ""}

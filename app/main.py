@@ -270,6 +270,36 @@ def explain_sentence(body: SentenceIn):
     return result
 
 
+# ---------- live translation (browser extension) ----------
+
+class LineIn(BaseModel):
+    text: str
+    context: list[str] = []
+
+
+@app.post("/api/translate/line")
+def translate_line(body: LineIn):
+    """One subtitle line seen on another site (Netflix, Prime…), translated on the spot."""
+    text = " ".join(body.text.split())[:500]
+    if not text:
+        return {"translation": ""}
+    settings, opts = _opts(None)
+    key = _cache_key("line", opts.src, opts.tgt, opts.cache_tag(), text)
+    cached = db.cache_get(key)
+    if cached:
+        return cached
+    client = llm.get_client(settings)
+    context = [" ".join(c.split())[:300] for c in body.context[-3:]]
+    try:
+        translation = llm.translate_one(client, text, opts, context)
+    except llm.LLMError as exc:
+        _llm_error(exc)
+    result = {"translation": translation or ""}
+    if translation:
+        db.cache_set(key, result)
+    return result
+
+
 # ---------- vocabulary ----------
 
 # ---------- review (spaced repetition) ----------

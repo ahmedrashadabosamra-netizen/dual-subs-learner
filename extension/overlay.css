@@ -1,0 +1,49 @@
+/* Dual Subs Learner overlay: calm, readable, above the site's own player */
+.dsl-hide-native { opacity: 0 !important; }
+
+#dsl-overlay {
+  position: fixed; left: 50%; bottom: 7%; transform: translateX(-50%);
+  width: min(1100px, 92vw); z-index: 2147483646; text-align: center; pointer-events: none;
+  font-family: "Segoe UI", "Noto Sans Arabic", Tahoma, system-ui, sans-serif;
+}
+#dsl-overlay .dsl-box {
+  display: inline-block; pointer-events: auto; background: rgba(8, 8, 10, 0.72);
+  border-radius: 14px; padding: 10px 20px 12px; max-width: 100%;
+}
+#dsl-overlay .dsl-src {
+  direction: ltr; color: #ece7f2; font-size: clamp(20px, 2.1vw, 34px); font-weight: 600; line-height: 1.4;
+}
+#dsl-overlay .dsl-tgt {
+  direction: rtl; color: #b3adbd; font-size: clamp(17px, 1.7vw, 27px); line-height: 1.6; margin-top: 4px;
+}
+#dsl-overlay .dsl-tgt.dsl-hidden { filter: blur(7px); }
+#dsl-overlay .dsl-tgt.dsl-wait { opacity: 0.45; }
+#dsl-overlay .dsl-word { cursor: pointer; border-radius: 5px; padding: 0 1px; }
+#dsl-overlay .dsl-word:hover { background: rgba(255, 255, 255, 0.1); }
+#dsl-overlay .dsl-word.dsl-new { text-decoration: underline; text-decoration-color: rgba(236, 231, 242, 0.3); text-underline-offset: 6px; }
+#dsl-overlay .dsl-word.dsl-saved { color: #e9cf8f; }
+#dsl-overlay .dsl-word.dsl-selected { background: rgba(180, 140, 255, 0.3); }
+#dsl-overlay .dsl-kept { color: #d2cbdc; }
+#dsl-overlay .dsl-note { color: #ffcf7a; font-size: 14px; margin-top: 6px; direction: rtl; }
+
+#dsl-card {
+  position: fixed; z-index: 2147483647; width: 320px; max-width: 90vw; background: #262428; color: #f1eff4;
+  border: 1px solid #3a373e; border-radius: 14px; padding: 14px 16px; box-shadow: 0 18px 50px rgba(0, 0, 0, 0.5);
+  font-family: "Segoe UI", "Noto Sans Arabic", Tahoma, system-ui, sans-serif; direction: rtl; text-align: right;
+  font-size: 15px; line-height: 1.6;
+}
+#dsl-card .dsl-head { display: flex; align-items: center; gap: 8px; }
+#dsl-card .dsl-head b { direction: ltr; font-size: 19px; flex: 1; text-align: right; }
+#dsl-card .dsl-x { background: none; border: none; color: #a19ba8; cursor: pointer; font-size: 16px; }
+#dsl-card .dsl-meaning { font-size: 19px; margin: 8px 0 4px; }
+#dsl-card .dsl-small { color: #a19ba8; font-size: 13px; }
+#dsl-card .dsl-ex { border-top: 1px solid #3a373e; margin-top: 8px; padding-top: 8px; font-size: 13px; }
+#dsl-card .dsl-ex div:first-child { direction: ltr; text-align: left; }
+#dsl-card .dsl-btns { display: flex; gap: 8px; margin-top: 12px; }
+#dsl-card button.dsl-btn {
+  flex: 1; border: none; border-radius: 10px; padding: 8px; cursor: pointer; font: inherit;
+  background: #b48cff; color: #1a1022; font-weight: 600;
+}
+#dsl-card button.dsl-btn.dsl-ghost { background: none; border: 1px solid #3a373e; color: #a19ba8; font-weight: 400; }
+#dsl-card button:disabled { opacity: 0.6; cursor: default; }
+#dsl-card .dsl-loading { color: #a19ba8; padding: 8px 0; }

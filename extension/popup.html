@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<style>
+  body { width: 300px; margin: 0; padding: 16px; background: #1c1b1d; color: #f1eff4; font: 14px "Segoe UI", "Noto Sans Arabic", Tahoma, sans-serif; }
+  h1 { font-size: 16px; margin: 0 0 12px; direction: ltr; text-align: right; }
+  h1 span { color: #b48cff; }
+  .status { padding: 8px 10px; border-radius: 10px; margin-bottom: 14px; font-size: 13px; background: #262428; }
+  .status.ok { color: #8fe0a8; } .status.bad { color: #ffb0b0; }
+  label { display: flex; align-items: flex-start; gap: 8px; margin: 10px 0; cursor: pointer; line-height: 1.5; }
+  label small { display: block; color: #a19ba8; font-size: 12px; }
+  input { accent-color: #b48cff; margin-top: 4px; }
+  .keys { color: #a19ba8; font-size: 12px; border-top: 1px solid #3a373e; margin-top: 12px; padding-top: 10px; line-height: 1.7; }
+  a { color: #b48cff; }
+</style>
+</head>
+<body>
+  <h1>Dual Subs <span>Learner</span></h1>
+  <div id="status" class="status">بنشوف التطبيق شغال ولا لأ…</div>
+  <label><input type="checkbox" id="enabled"><span>الترجمة المزدوجة شغالة</span></label>
+  <label><input type="checkbox" id="showTranslation"><span>اظهر الترجمة العربي</span></label>
+  <label><input type="checkbox" id="waitForTranslation"><span>استنى الترجمة<small>يوقف الفيديو لحظة لحد ما ترجمة الجملة تجهز (مفيد لو الترجمة بطيئة)</small></span></label>
+  <label><input type="checkbox" id="youtubeFull"><span>يوتيوب: جهّز الفيديو كله في التطبيق<small>ترجمة أدق بالسياق، والفيديو يتضاف لمكتبتك</small></span></label>
+  <div class="keys">
+    على Netflix وPrime وDisney+ شغّل الترجمة الإنجليزي في المشغّل نفسه.<br>
+    Alt+T إخفاء الترجمة · Alt+O تشغيل/إيقاف · دوس على أي كلمة لمعناها<br>
+    <a href="http://127.0.0.1:8765/" target="_blank">افتح التطبيق</a>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>
