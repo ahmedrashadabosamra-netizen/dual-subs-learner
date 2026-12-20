@@ -40,7 +40,7 @@ def test_full_flow(client):
 
     r = client.post("/api/videos", json={"url": f"https://youtu.be/{VID}"})
     assert r.status_code == 200
-    assert r.json()["title"] == "Test video"
+    assert r.json()["videos"][0]["title"] == "Test video"
 
     v = wait_ready(client, VID)
     assert v["status"] == "ready", v["message"]
@@ -115,3 +115,77 @@ def test_settings_roundtrip(client):
     assert s["model"] == "qwen3:8b"
     assert "bogus" not in s
     client.put("/api/settings", json={"model": ""})
+
+
+def test_many_links_and_errors(client):
+    r = client.post("/api/videos", json={"url": "https://youtu.be/mmmmmmmmmm1\nmmmmmmmmmm2 not-a-link"}).json()
+    assert [v["id"] for v in r["videos"]] == ["mmmmmmmmmm1", "mmmmmmmmmm2"]
+    assert len(r["errors"]) == 1
+
+
+def test_playlist(client, monkeypatch):
+    monkeypatch.setattr(transcript, "expand_playlist", lambda url, limit=50: ["ppppppppp01", "ppppppppp02"])
+    r = client.post("/api/videos", json={"url": "https://www.youtube.com/playlist?list=PL123"}).json()
+    assert [v["id"] for v in r["videos"]] == ["ppppppppp01", "ppppppppp02"]
+
+
+def test_review_known_stats_practice(client):
+    client.post("/api/videos", json={"url": "qqqqqqqqqqq"})
+    v = wait_ready(client, "qqqqqqqqqqq")
+    assert "known_ratio" in v and v["level_label"]
+
+    item = client.post("/api/vocab", json={"word": "sentence", "meaning": "جملة", "video_id": "qqqqqqqqqqq", "time": 3, "time_end": 6}).json()
+    q = client.get("/api/review").json()
+    assert any(c["id"] == item["id"] for c in q["cards"])
+    assert set(q["cards"][0]["preview"]) == {"1", "2", "3", "4"}
+
+    after = client.post(f"/api/vocab/{item['id']}/review", json={"grade": 3}).json()
+    assert after["reps"] == 1 and after["due"] > time.time() + 3600
+    assert all(c["id"] != item["id"] for c in client.get("/api/review").json()["cards"])
+
+    client.post("/api/words/known", json={"word": "Sentence"})
+    assert "sentence" in client.get("/api/words").json()["known"]
+    client.post("/api/words/known", json={"word": "sentence", "known": False})
+
+    client.post("/api/activity", json={"seconds": 30})
+    s = client.get("/api/stats").json()
+    assert s["streak"] >= 1 and s["today_reviews"] >= 1 and len(s["last_30_days"]) == 30
+
+    items = client.get("/api/videos/qqqqqqqqqqq/practice").json()
+    assert items and all(it["answer"] in it["text"] for it in items)
+    assert items[0]["before"] + items[0]["answer"] + items[0]["after"] == items[0]["text"]
+    client.delete(f"/api/vocab/{item['id']}")
+
+
+def test_local_file(client, monkeypatch):
+    from app import config
+
+    monkeypatch.setattr(
+        transcript, "whisper_transcribe",
+        lambda path, lang, size, cb=None: [Segment(0, 2, "Hello from a local file about the API.")],
+    )
+    r = client.post("/api/local?name=My%20talk.mp4", content=b"fake video bytes")
+    assert r.status_code == 200
+    v = r.json()
+    assert v["kind"] == "local" and v["title"] == "My talk" and v["id"].startswith("local_")
+    done = wait_ready(client, v["id"])
+    assert done["status"] == "ready", done["message"]
+    assert done["transcript_source"] == "whisper"
+    m = client.get(f"/media/{v['id']}")
+    assert m.status_code == 200 and m.content == b"fake video bytes"
+    ranged = client.get(f"/media/{v['id']}", headers={"Range": "bytes=0-3"})
+    assert ranged.status_code == 206 and ranged.content == b"fake"
+    assert client.post("/api/local?name=notes.txt", content=b"x").status_code == 400
+    client.delete(f"/api/videos/{v['id']}")
+    assert not list(config.MEDIA_DIR.glob(v["id"] + "*"))
+
+
+def test_smart_split_for_auto_captions(client, monkeypatch):
+    raw = [Segment(i, i + 1, f"word{i} and more") for i in range(30)]
+    monkeypatch.setattr(transcript, "fetch_youtube_transcript", lambda vid, lang: (raw, "youtube-auto"))
+    client.post("/api/videos", json={"url": "sssssssssss"})
+    v = wait_ready(client, "sssssssssss")
+    assert v["status"] == "ready"
+    # the fake model ends a sentence every 3 fragments
+    assert len(v["segments"]) == 10
+    assert v["segments"][0]["text"] == "Word0 and more word1 and more word2 and more"

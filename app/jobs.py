@@ -84,13 +84,19 @@ def process(video_id: str) -> None:
 
 
 def _transcribe(video_id: str, src: str, settings: dict) -> None:
+    video = db.get_video(video_id)
     db.update_video(video_id, status="transcribing", message="جاري جلب الترجمة من يوتيوب…", progress=0)
     try:
+        if video["kind"] == "local":
+            raise transcript.TranscriptUnavailable("local file")
         raw, source = transcript.fetch_youtube_transcript(video_id, src)
     except transcript.TranscriptUnavailable as exc:
         log.info("No YouTube captions for %s (%s); using Whisper", video_id, exc)
-        db.update_video(video_id, message="مفيش ترجمة على يوتيوب. جاري تحميل الصوت…")
-        audio = transcript.download_audio(video_id)
+        if video["kind"] == "local":
+            audio = video["media_path"]
+        else:
+            db.update_video(video_id, message="مفيش ترجمة على يوتيوب. جاري تحميل الصوت…")
+            audio = transcript.download_audio(video_id)
         db.update_video(video_id, message="جاري تحويل الكلام لنص بـ Whisper… (أول مرة بتاخد وقت)")
 
         def on_progress(fraction):
@@ -103,11 +109,39 @@ def _transcribe(video_id: str, src: str, settings: dict) -> None:
         raw = transcript.whisper_transcribe(audio, src, settings["whisper_model"], on_progress)
         source = "whisper"
 
-    segments = transcript.merge_segments(raw)
+    segments = None
+    if source == "youtube-auto" and transcript.needs_smart_split(raw):
+        segments = _smart_split(video_id, raw, settings)
+    if not segments:
+        segments = transcript.merge_segments(raw)
     if not segments:
         raise RuntimeError("ملقيناش أي كلام في الفيديو ده.")
     db.save_segments(video_id, segments)
     db.update_video(video_id, transcript_source=source)
+
+
+SPLIT_BATCH = 80
+
+
+def _smart_split(video_id: str, raw, settings: dict):
+    """Auto captions have no punctuation; let the model find where sentences end."""
+    client = llm.get_client(settings)
+    ends = set()
+    try:
+        for start in range(0, len(raw), SPLIT_BATCH):
+            db.update_video(
+                video_id,
+                message="بنقسّم الكلام لجمل مفهومة…",
+                progress=start / max(len(raw), 1),
+            )
+            chunk = [transcript.clean_text(s.text) for s in raw[start : start + SPLIT_BATCH]]
+            ends |= llm.find_sentence_ends(client, chunk, start)
+    except llm.LLMError as exc:
+        log.warning("Smart split failed for %s: %s", video_id, exc)
+        return None
+    if len(ends) < len(raw) / 40:  # the model gave (almost) nothing useful
+        return None
+    return transcript.merge_by_ends(raw, ends)
 
 
 def _glossary(video_id: str, client, segments, src: str, settings: dict):

@@ -61,40 +61,57 @@ function route() {
   clearInterval(state.homeTimer);
   clearTimeout(state.pollTimer);
   hideWordCard();
-  for (const v of ["home", "watch", "vocab"]) $(`#view-${v}`).hidden = true;
+  for (const v of ["home", "watch", "vocab", "review", "practice"]) $(`#view-${v}`).hidden = true;
+  stopClip();
   document.body.classList.toggle("watching", parts[0] === "watch");
   document.querySelectorAll("[data-nav]").forEach((a) => a.classList.remove("active"));
 
   if (parts[0] === "watch" && parts[1]) {
     const t = new URLSearchParams(query || "").get("t");
     showWatch(parts[1], t ? parseFloat(t) : null);
+  } else if (parts[0] === "review") {
+    pauseMain();
+    $('[data-nav="review"]').classList.add("active");
+    showReview();
+  } else if (parts[0] === "practice" && parts[1]) {
+    pauseMain();
+    showPractice(parts[1]);
   } else if (parts[0] === "vocab") {
+    pauseMain();
     $("#view-vocab").hidden = false;
     $('[data-nav="vocab"]').classList.add("active");
     renderVocab();
   } else {
-    if (state.player && state.playerReady) state.player.pauseVideo();
+    pauseMain();
     $("#view-home").hidden = false;
     $('[data-nav="home"]').classList.add("active");
     loadHome();
   }
 }
 
+function pauseMain() {
+  if (state.player && state.playerReady) state.player.pauseVideo();
+}
+
 // ---------- home ----------
 
 async function loadHome() {
+  renderStats();
   const list = $("#video-list");
   let videos = [];
   try { videos = await api("/api/videos"); } catch (e) { list.innerHTML = `<p class="error">${esc(e.message)}</p>`; return; }
   if (!videos.length) {
-    list.innerHTML = `<div class="empty">لسه مفيش فيديوهات. حط رابط يوتيوب فوق وابدأ.</div>`;
+    list.innerHTML = `<div class="empty">لسه مفيش فيديوهات. حط رابط يوتيوب فوق، أو اختار ملف من جهازك.</div>`;
   } else {
     list.innerHTML = videos.map((v) => `
       <a class="video-card" href="#/watch/${esc(v.id)}">
-        <img src="https://i.ytimg.com/vi/${esc(v.id)}/mqdefault.jpg" alt="" loading="lazy">
+        ${v.kind === "local" ? `<div class="thumb-local">${/\.(mp3|m4a|wav|ogg|opus|flac|aac)$/i.test(v.media_path || "") ? "🎧" : "🎬"}</div>`
+          : `<img src="https://i.ytimg.com/vi/${esc(v.id)}/mqdefault.jpg" alt="" loading="lazy" onerror="this.outerHTML='<div class=&quot;thumb-local&quot;>🎬</div>'">`}
         <div class="meta">
           <div class="title" dir="auto">${esc(v.title || v.id)}</div>
           <div class="state ${esc(v.status)}">${esc(statusLabel(v))}</div>
+          ${v.known_ratio != null && v.status === "ready" ? `<div class="level" title="${v.new_words} كلمة جديدة عليك">${esc(v.level_label)} · ${Math.round(v.known_ratio * 100)}% كلمات معروفة</div>` : ""}
+          ${v.status === "ready" ? `<span class="card-link" data-practice="${esc(v.id)}">تمرين ←</span>` : ""}
         </div>
         <button class="icon small delete" data-delete="${esc(v.id)}" title="امسح">✕</button>
       </a>`).join("");
@@ -116,6 +133,8 @@ async function refreshHomeStates() {
 }
 
 $("#video-list").addEventListener("click", async (e) => {
+  const practiceId = e.target.closest("[data-practice]")?.dataset.practice;
+  if (practiceId) { e.preventDefault(); location.hash = `#/practice/${practiceId}`; return; }
   const id = e.target.closest("[data-delete]")?.dataset.delete;
   if (!id) return;
   e.preventDefault();
@@ -128,12 +147,15 @@ $("#add-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const err = $("#add-error");
   err.hidden = true;
-  const btn = e.submitter || $("#add-form button");
+  const btn = $("#add-form button[type=submit]");
   btn.disabled = true;
   try {
-    const v = await api("/api/videos", { method: "POST", body: { url: $("#url-input").value } });
+    const r = await api("/api/videos", { method: "POST", body: { url: $("#url-input").value } });
     $("#url-input").value = "";
-    location.hash = `#/watch/${v.id}`;
+    autoGrow($("#url-input"));
+    if (r.errors.length) { err.textContent = r.errors.join(" · "); err.hidden = false; }
+    if (r.videos.length === 1 && !r.errors.length) location.hash = `#/watch/${r.videos[0].id}`;
+    else loadHome();
   } catch (ex) {
     err.textContent = ex.message;
     err.hidden = false;
@@ -142,38 +164,66 @@ $("#add-form").addEventListener("submit", async (e) => {
   }
 });
 
-// ---------- YouTube player ----------
-
-let ytApiPromise = null;
-function loadYouTubeApi() {
-  if (ytApiPromise) return ytApiPromise;
-  ytApiPromise = new Promise((resolve, reject) => {
-    window.onYouTubeIframeAPIReady = () => resolve(window.YT);
-    const s = document.createElement("script");
-    s.src = "https://www.youtube.com/iframe_api";
-    s.onerror = () => { ytApiPromise = null; reject(new Error("مقدرناش نحمّل مشغّل يوتيوب. اتأكد إن النت شغال.")); };
-    document.head.appendChild(s);
-  });
-  return ytApiPromise;
+function autoGrow(el) {
+  el.style.height = "auto";
+  el.style.height = Math.min(el.scrollHeight, 160) + "px";
 }
+$("#url-input").addEventListener("input", (e) => autoGrow(e.target));
+$("#url-input").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("#add-form").requestSubmit(); }
+});
+
+// files on this computer: uploaded once into the app's data folder
+$("#pick-file").addEventListener("click", () => $("#file-input").click());
+$("#file-input").addEventListener("change", async (e) => {
+  const file = e.target.files[0];
+  e.target.value = "";
+  if (!file) return;
+  const err = $("#add-error");
+  err.hidden = true;
+  const bar = $("#upload-progress");
+  bar.hidden = false;
+  try {
+    const video = await new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", `/api/local?name=${encodeURIComponent(file.name)}`);
+      xhr.upload.onprogress = (ev) => { if (ev.lengthComputable) bar.firstElementChild.style.width = (ev.loaded / ev.total) * 100 + "%"; };
+      xhr.onload = () => {
+        let data = null;
+        try { data = JSON.parse(xhr.responseText); } catch (_) { /* empty */ }
+        xhr.status < 300 ? resolve(data) : reject(new Error((data && data.detail) || `HTTP ${xhr.status}`));
+      };
+      xhr.onerror = () => reject(new Error("الرفع وقف. جرّب تاني."));
+      xhr.send(file);
+    });
+    location.hash = `#/watch/${video.id}`;
+  } catch (ex) {
+    err.textContent = ex.message;
+    err.hidden = false;
+  } finally {
+    bar.hidden = true;
+    bar.firstElementChild.style.width = "0";
+  }
+});
+
+// ---------- player ----------
 
 async function ensurePlayer(videoId, startAt) {
-  const YT = await loadYouTubeApi();
-  if (state.player) {
-    state.player.cueVideoById({ videoId, startSeconds: startAt || 0 });
-    return;
+  if (state.player && state.player.destroy) {
+    try { state.player.destroy(); } catch (_) { /* already gone */ }
   }
-  await new Promise((resolve) => {
-    state.player = new YT.Player("player", {
-      videoId,
-      playerVars: { rel: 0, modestbranding: 1, cc_load_policy: 0, iv_load_policy: 3, playsinline: 1, start: Math.floor(startAt || 0) },
-      events: {
-        onReady: () => { state.playerReady = true; resolve(); },
-        onStateChange: (ev) => { $("#btn-play").textContent = ev.data === YT.PlayerState.PLAYING ? "❚❚" : "▶"; },
-        onError: (ev) => showJobBanner(`يوتيوب مش سامح يشغّل الفيديو ده هنا (كود ${ev.data}).`, null, true),
-      },
-    });
+  state.player = null;
+  state.playerReady = false;
+  const player = await createPlayer($("#player-area"), videoId, {
+    startAt,
+    onState: (playing) => { $("#btn-play").textContent = playing ? "❚❚" : "▶"; },
+    onError: (msg) => showJobBanner(msg, null, false),
   });
+  if (!state.video || state.video.id !== videoId) { player.destroy && player.destroy(); return; }
+  state.player = player;
+  state.playerReady = true;
+  const speed = parseFloat($("#speed").value);
+  if (speed !== 1) player.setPlaybackRate(speed);
 }
 
 function currentTime() {
@@ -189,7 +239,7 @@ function seek(sec, play = true) {
 
 function togglePlay() {
   if (!state.playerReady) return;
-  const playing = state.player.getPlayerState() === window.YT.PlayerState.PLAYING;
+  const playing = state.player.getPlayerState() === PS.PLAYING;
   if (playing) state.player.pauseVideo();
   else state.player.playVideo();
 }
@@ -315,11 +365,13 @@ function renderCaption(onlyTranslation = false) {
     for (const m of seg.text.matchAll(WORD_RE)) {
       html += esc(seg.text.slice(last, m.index));
       const w = m[0];
-      html += `<span class="word${state.saved.has(w.toLowerCase()) ? " saved" : ""}" data-word="${esc(w)}">${esc(w)}</span>`;
+      const cls = state.saved.has(w.toLowerCase()) ? " saved" : isNewWord(w) ? " new" : "";
+      html += `<span class="word${cls}" data-word="${esc(w)}">${esc(w)}</span>`;
       last = m.index + w.length;
     }
     html += esc(seg.text.slice(last));
     $("#caption-src").innerHTML = html;
+    state.speaking = -1;
   }
   const tgt = $("#caption-tgt");
   tgt.innerHTML = renderTranslation(seg.translation || "…");
@@ -359,7 +411,7 @@ function tick() {
   if (idx >= 0) {
     // auto-pause at the end of the sentence we were in
     if (state.autoPause && state.idx >= 0 && idx === state.idx + 1 && state.pausedAt !== state.idx) {
-      const playing = state.player.getPlayerState() === window.YT.PlayerState.PLAYING;
+      const playing = state.player.getPlayerState() === PS.PLAYING;
       if (playing) {
         state.pausedAt = state.idx;
         state.player.pauseVideo();
@@ -368,11 +420,33 @@ function tick() {
       }
     }
     setActive(idx);
+    followSpokenWord(t);
   } else if (state.video.segments.length && state.idx === -1) {
     setActive(0); // before the first sentence: show it already
   }
 }
 setInterval(tick, 150);
+
+// Karaoke: guess the word being said from how far we are into the sentence (weighted by word length).
+function followSpokenWord(t) {
+  if (!state.settings || state.settings.karaoke === "0") return;
+  const seg = state.video.segments[state.idx];
+  const spans = $("#caption-src").querySelectorAll(".word");
+  if (!seg || !spans.length) return;
+  const frac = (t - seg.start) / Math.max(0.5, seg.end - seg.start);
+  let target = -1;
+  if (frac >= 0 && frac <= 1.02) {
+    const lens = [...spans].map((s) => s.textContent.length + 1);
+    const total = lens.reduce((a, b) => a + b, 0);
+    let acc = 0;
+    target = lens.length - 1;
+    for (let i = 0; i < lens.length; i++) { acc += lens[i]; if (acc / total > frac) { target = i; break; } }
+  }
+  if (target === state.speaking) return;
+  spans[state.speaking]?.classList.remove("speaking");
+  spans[target]?.classList.add("speaking");
+  state.speaking = target;
+}
 
 function stepSentence(delta) {
   const segs = state.video?.segments || [];
@@ -395,6 +469,7 @@ $("#btn-autopause").addEventListener("click", toggleAutoPause);
 $("#btn-toggle-tgt").addEventListener("click", toggleTranslation);
 $("#btn-list").addEventListener("click", () => toggleTranscript());
 $("#transcript-close").addEventListener("click", () => toggleTranscript(false));
+$("#practice-link").addEventListener("click", () => { if (state.video) location.hash = `#/practice/${state.video.id}`; });
 $("#retranslate").addEventListener("click", async () => {
   if (!state.video || !confirm("تترجم الفيديو ده من الأول بالإعدادات الحالية؟")) return;
   await api(`/api/videos/${encodeURIComponent(state.video.id)}/retry?retranslate=true`, { method: "POST" });
@@ -480,6 +555,15 @@ async function openWordCard(span) {
   const saveBtn = $("#wc-save");
   saveBtn.disabled = true;
   saveBtn.textContent = state.saved.has(word.toLowerCase()) ? "محفوظة ✓" : "احفظ الكلمة";
+  const knowBtn = $("#wc-known");
+  const manual = knownState.manual.has(word.toLowerCase());
+  knowBtn.textContent = manual ? "مش عارفها لسه" : isKnownWord(word) ? "معروفة ✓" : "أعرفها ✓";
+  knowBtn.disabled = !manual && isKnownWord(word);
+  knowBtn.onclick = async () => {
+    await setKnown(word, !manual);
+    hideWordCard();
+    renderCaption();
+  };
   card.hidden = false;
   positionCard(card, span);
 
@@ -532,7 +616,7 @@ async function saveWord(word, info, seg) {
       body: {
         word, meaning: info.meaning, pos: info.pos, base_form: info.base_form,
         sentence: seg.text, sentence_translation: seg.translation || "",
-        video_id: state.video.id, time: seg.start,
+        video_id: state.video.id, time: seg.start, time_end: seg.end,
       },
     });
     btn.textContent = "محفوظة ✓";
@@ -588,6 +672,7 @@ async function checkStatus() {
   } else {
     warn.hidden = true;
   }
+  if (s) state.settings = s.settings;
   return s;
 }
 
@@ -616,7 +701,10 @@ $("#open-settings").addEventListener("click", async () => {
     body.querySelectorAll("[name]").forEach((el) => { data[el.name] = el.value; });
     await api("/api/settings", { method: "PUT", body: data });
     closeModal();
-    checkStatus();
+    await checkStatus();
+    await loadKnown();
+    if (!$("#view-watch").hidden) renderCaption();
+    if (!$("#view-home").hidden) loadHome();
   });
 });
 
@@ -649,13 +737,38 @@ async function renderVocab() {
       ${v.sentence_translation ? `<div class="muted" style="font-size:14px">${esc(v.sentence_translation)}</div>` : ""}
       <div class="actions">
         ${v.video_id ? `<a href="#/watch/${esc(v.video_id)}?t=${Math.floor(v.time || 0)}">▶ شوفها في الفيديو</a>` : ""}
+        <span class="muted due-label">${dueLabel(v)}</span>
         <span class="spacer"></span>
         <button class="ghost" data-del-vocab="${v.id}">امسح</button>
       </div>
     </div>`).join("");
 }
 
+function dueLabel(v) {
+  if (!v.last_review) return "جديدة";
+  const days = (v.due - Date.now() / 1000) / 86400;
+  if (days <= 0) return "عليها مراجعة";
+  if (days < 1) return "مراجعة النهارده";
+  return `المراجعة بعد ${Math.round(days)} يوم`;
+}
+
 $("#vocab-search").addEventListener("input", renderVocab);
+
+// Anki: tab-separated, front = word + sentence, back = meaning + translation (File > Import in Anki)
+$("#vocab-anki").addEventListener("click", () => {
+  const clean = (s) => String(s ?? "").replace(/[\t\n\r]+/g, " ");
+  const lines = ["#separator:tab", "#html:true", "#columns:Front\tBack"];
+  for (const v of state.vocab) {
+    const front = `<b>${esc(clean(v.word))}</b>` + (v.sentence ? `<br><i>${highlightWord(clean(v.sentence), v.word)}</i>` : "");
+    const back = esc(clean(v.meaning)) + (v.sentence_translation ? `<br><span dir="rtl">${esc(clean(v.sentence_translation))}</span>` : "");
+    lines.push(`${front}\t${back}`);
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/plain;charset=utf-8" }));
+  a.download = "my-words-anki.txt";
+  a.click();
+  URL.revokeObjectURL(a.href);
+});
 $("#vocab-list").addEventListener("click", async (e) => {
   const id = e.target.closest("[data-del-vocab]")?.dataset.delVocab;
   if (!id) return;
@@ -677,5 +790,4 @@ $("#vocab-export").addEventListener("click", () => {
 // ---------- start ----------
 
 window.addEventListener("hashchange", route);
-loadVocab().then(route);
-checkStatus();
+// (the app starts at the end of learn.js, once every script is loaded)

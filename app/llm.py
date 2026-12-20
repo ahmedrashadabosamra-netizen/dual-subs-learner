@@ -75,6 +75,9 @@ class FakeClient:
             return {k: f"ترجمة: {v}" for k, v in data["lines"].items()}
         if "transcript" in data:
             return {"terms": ["API", "Astra 6.3"]}
+        if "fragments" in data:
+            n = len(data["fragments"])
+            return {"ends": list(range(3, n + 1, 3)) + [n]}
         if "word" in data:
             return {
                 "meaning": f"معنى {data['word']}",
@@ -263,6 +266,27 @@ def extract_terms(client, text: str, src: str = "en", limit: int = 40):
             seen.add(t.lower())
             out.append(t)
     return out[:limit]
+
+
+def find_sentence_ends(client, fragments, offset: int = 0):
+    """Captions without punctuation: ask which fragments end a sentence. Returns absolute indices."""
+    system = (
+        "You get numbered fragments of an automatically generated video transcript without punctuation. "
+        "Decide where each sentence ends, the way a careful subtitle editor would (a sentence is usually 5-25 words). "
+        'Reply with ONLY a JSON object: {"ends": [numbers of the fragments that END a sentence]}.'
+    )
+    payload = {"fragments": {str(i + 1): f for i, f in enumerate(fragments)}}
+    data = client.chat_json(system, json.dumps(payload, ensure_ascii=False))
+    ends = data.get("ends") if isinstance(data.get("ends"), list) else []
+    out = set()
+    for e in ends:
+        try:
+            n = int(e)
+        except (TypeError, ValueError):
+            continue
+        if 1 <= n <= len(fragments):
+            out.add(offset + n - 1)
+    return out
 
 
 # ---------- explanations ----------

@@ -7,6 +7,7 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = Path(os.environ.get("DSL_DATA_DIR", BASE_DIR / "data"))
 AUDIO_DIR = DATA_DIR / "audio"
+MEDIA_DIR = DATA_DIR / "media"
 DB_PATH = DATA_DIR / "app.db"
 SETTINGS_PATH = DATA_DIR / "settings.json"
 
@@ -19,6 +20,8 @@ DEFAULT_SETTINGS = {
     "translation_style": "msa",  # msa = simple Modern Standard Arabic, egyptian = Egyptian colloquial
     "keep_technical": "1",  # keep technical terms / jargon in English inside the translation
     "keep_terms": "",  # extra words the user always wants left in English (comma or new line separated)
+    "level": "a2",  # a1..c1: how many common words count as already known
+    "karaoke": "1",  # follow the spoken word inside the subtitle
 }
 
 LANG_NAMES = {
@@ -41,6 +44,7 @@ _lock = threading.Lock()
 def ensure_dirs() -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     AUDIO_DIR.mkdir(parents=True, exist_ok=True)
+    MEDIA_DIR.mkdir(parents=True, exist_ok=True)
 
 
 def load_settings() -> dict:

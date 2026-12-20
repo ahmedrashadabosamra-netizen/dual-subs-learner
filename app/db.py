@@ -43,6 +43,16 @@ CREATE TABLE IF NOT EXISTS vocab (
     time REAL,
     created_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS known_words (
+    word TEXT PRIMARY KEY,
+    created_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS activity (
+    day TEXT PRIMARY KEY,
+    seconds REAL NOT NULL DEFAULT 0,
+    reviews INTEGER NOT NULL DEFAULT 0,
+    saved INTEGER NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS cache (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -50,6 +60,19 @@ CREATE TABLE IF NOT EXISTS cache (
 """
 
 ACTIVE_STATUSES = ("queued", "transcribing", "translating")
+
+UPGRADES = [
+    ("videos", "glossary", "TEXT NOT NULL DEFAULT ''"),
+    ("videos", "kind", "TEXT NOT NULL DEFAULT 'youtube'"),
+    ("videos", "media_path", "TEXT NOT NULL DEFAULT ''"),
+    ("vocab", "time_end", "REAL"),
+    ("vocab", "ease", "REAL NOT NULL DEFAULT 2.5"),
+    ("vocab", "interval", "REAL NOT NULL DEFAULT 0"),
+    ("vocab", "reps", "INTEGER NOT NULL DEFAULT 0"),
+    ("vocab", "lapses", "INTEGER NOT NULL DEFAULT 0"),
+    ("vocab", "due", "REAL"),
+    ("vocab", "last_review", "REAL"),
+]
 
 
 @contextmanager
@@ -69,9 +92,11 @@ def init() -> None:
     with connect() as conn:
         conn.executescript(SCHEMA)
         # upgrade databases made by older versions
-        cols = {r["name"] for r in conn.execute("PRAGMA table_info(videos)")}
-        if "glossary" not in cols:
-            conn.execute("ALTER TABLE videos ADD COLUMN glossary TEXT NOT NULL DEFAULT ''")
+        for table, column, ddl in UPGRADES:
+            cols = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
+            if column not in cols:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+        conn.execute("UPDATE vocab SET due = created_at WHERE due IS NULL")
 
 
 # ---------- videos ----------
@@ -92,12 +117,13 @@ def list_videos():
         return [dict(r) for r in rows]
 
 
-def create_video(video_id: str, title: str, source_lang: str, target_lang: str) -> None:
+def create_video(video_id: str, title: str, source_lang: str, target_lang: str,
+                 kind: str = "youtube", media_path: str = "") -> None:
     with connect() as conn:
         conn.execute(
-            """INSERT OR IGNORE INTO videos (id, title, source_lang, target_lang, created_at)
-               VALUES (?, ?, ?, ?, ?)""",
-            (video_id, title, source_lang, target_lang, time.time()),
+            """INSERT OR IGNORE INTO videos (id, title, source_lang, target_lang, kind, media_path, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            (video_id, title, source_lang, target_lang, kind, media_path, time.time()),
         )
 
 
@@ -158,7 +184,7 @@ def clear_translations(video_id: str) -> None:
 
 # ---------- vocab ----------
 
-VOCAB_FIELDS = ("word", "meaning", "pos", "base_form", "sentence", "sentence_translation", "video_id", "time")
+VOCAB_FIELDS = ("word", "meaning", "pos", "base_form", "sentence", "sentence_translation", "video_id", "time", "time_end")
 
 
 def add_vocab(item: dict) -> dict:
@@ -167,8 +193,8 @@ def add_vocab(item: dict) -> dict:
         values[k] = (values[k] or "").strip()
     with connect() as conn:
         cur = conn.execute(
-            f"INSERT INTO vocab ({', '.join(VOCAB_FIELDS)}, created_at) VALUES ({', '.join('?' * (len(VOCAB_FIELDS) + 1))})",
-            (*values.values(), time.time()),
+            f"INSERT INTO vocab ({', '.join(VOCAB_FIELDS)}, created_at, due) VALUES ({', '.join('?' * (len(VOCAB_FIELDS) + 2))})",
+            (*values.values(), time.time(), time.time()),
         )
         row = conn.execute("SELECT * FROM vocab WHERE id = ?", (cur.lastrowid,)).fetchone()
         return dict(row)
@@ -182,6 +208,75 @@ def list_vocab():
 def delete_vocab(vocab_id: int) -> None:
     with connect() as conn:
         conn.execute("DELETE FROM vocab WHERE id = ?", (vocab_id,))
+
+
+def get_vocab(vocab_id: int):
+    with connect() as conn:
+        row = conn.execute("SELECT * FROM vocab WHERE id = ?", (vocab_id,)).fetchone()
+        return dict(row) if row else None
+
+
+def due_vocab(now: float, limit: int = 100):
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT * FROM vocab WHERE due <= ? ORDER BY reps > 0 DESC, due LIMIT ?", (now, limit)
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+
+def review_counts(now: float, day_end: float) -> dict:
+    with connect() as conn:
+        row = conn.execute(
+            """SELECT COUNT(*) AS total,
+                      SUM(due <= ?) AS due_now,
+                      SUM(due <= ?) AS due_today,
+                      SUM(reps = 0 AND last_review IS NULL) AS new,
+                      SUM(interval >= 21) AS mature
+               FROM vocab""",
+            (now, day_end),
+        ).fetchone()
+        return {k: int(row[k] or 0) for k in row.keys()}
+
+
+def update_schedule(vocab_id: int, fields: dict) -> None:
+    update_table("vocab", vocab_id, fields)
+
+
+def update_table(table: str, row_id, fields: dict) -> None:
+    cols = ", ".join(f"{k} = ?" for k in fields)
+    with connect() as conn:
+        conn.execute(f"UPDATE {table} SET {cols} WHERE id = ?", (*fields.values(), row_id))
+
+
+# ---------- known words ----------
+
+def known_words():
+    with connect() as conn:
+        return {r["word"] for r in conn.execute("SELECT word FROM known_words")}
+
+
+def set_known(word: str, known: bool) -> None:
+    with connect() as conn:
+        if known:
+            conn.execute("INSERT OR IGNORE INTO known_words (word, created_at) VALUES (?, ?)", (word.lower(), time.time()))
+        else:
+            conn.execute("DELETE FROM known_words WHERE word = ?", (word.lower(),))
+
+
+# ---------- activity (for stats & streak) ----------
+
+def add_activity(day: str, seconds: float = 0, reviews: int = 0, saved: int = 0) -> None:
+    with connect() as conn:
+        conn.execute("INSERT OR IGNORE INTO activity (day) VALUES (?)", (day,))
+        conn.execute(
+            "UPDATE activity SET seconds = seconds + ?, reviews = reviews + ?, saved = saved + ? WHERE day = ?",
+            (seconds, reviews, saved, day),
+        )
+
+
+def activity_days():
+    with connect() as conn:
+        return [dict(r) for r in conn.execute("SELECT * FROM activity ORDER BY day DESC LIMIT 400")]
 
 
 # ---------- cache ----------

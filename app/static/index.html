@@ -5,12 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Dual Subs Learner</title>
   <link rel="stylesheet" href="/static/style.css">
+  <link rel="icon" href="/static/icon.svg">
 </head>
 <body>
   <header class="topbar">
     <a href="#/" class="brand">Dual Subs <span>Learner</span></a>
     <nav>
       <a href="#/" data-nav="home">الفيديوهات</a>
+      <a href="#/review" data-nav="review">مراجعة <span id="review-count" class="pill due" hidden>0</span></a>
       <a href="#/vocab" data-nav="vocab">كلماتي <span id="vocab-count" class="pill">0</span></a>
       <button id="open-settings" class="ghost" title="الإعدادات">⚙</button>
     </nav>
@@ -21,14 +23,18 @@
   <!-- HOME -->
   <main id="view-home" class="view">
     <section class="hero">
-      <h1>اتعلم من أي فيديو يوتيوب</h1>
-      <p>حط الرابط، والتطبيق يجيب الكلام ويترجمه على جهازك، ببلاش ومن غير نت للترجمة.</p>
+      <h1>اتعلم من أي فيديو</h1>
+      <p>حط رابط يوتيوب أو اختار ملف من جهازك، والتطبيق يجيب الكلام ويترجمه على جهازك، ببلاش.</p>
       <form id="add-form" class="add-form">
-        <input id="url-input" type="text" dir="ltr" placeholder="https://www.youtube.com/watch?v=..." autocomplete="off" required>
+        <textarea id="url-input" rows="1" dir="ltr" placeholder="YouTube link, several links (one per line), or a playlist" autocomplete="off" required></textarea>
         <button type="submit" class="primary">ابدأ</button>
       </form>
+      <p class="or-file">أو <button type="button" id="pick-file" class="link">اختار فيديو أو ملف صوت من جهازك</button></p>
+      <input id="file-input" type="file" accept="video/*,audio/*,.mkv" hidden>
+      <div id="upload-progress" class="upload-progress" hidden><div></div></div>
       <p id="add-error" class="error" hidden></p>
     </section>
+    <section id="stats" class="stats" hidden></section>
     <section>
       <h2>الفيديوهات بتاعتك</h2>
       <div id="video-list" class="video-list"></div>
@@ -39,7 +45,7 @@
   <main id="view-watch" class="watch" hidden>
     <a href="#/" class="back fade" title="رجوع">→</a>
 
-    <div class="player-area"><div id="player"></div></div>
+    <div id="player-area" class="player-area"></div>
 
     <section class="bottom">
       <div id="job-banner" class="job" hidden>
@@ -76,6 +82,7 @@
     <aside id="transcript" class="transcript" hidden>
       <div class="transcript-head">
         <h3 id="watch-title">النص</h3>
+        <button id="practice-link" class="link">تمرين</button>
         <button id="retranslate" class="link" title="لو غيّرت إعدادات الترجمة">ترجم تاني</button>
         <button id="transcript-close" class="icon small">✕</button>
       </div>
@@ -88,9 +95,29 @@
     <div class="vocab-head">
       <h1>كلماتي</h1>
       <input id="vocab-search" type="search" placeholder="دوّر…">
+      <a href="#/review" class="ghost-link">راجع</a>
+      <button id="vocab-anki" class="ghost" title="ملف تقدر تستورده في Anki">تصدير لـ Anki</button>
       <button id="vocab-export" class="ghost">تصدير CSV</button>
     </div>
     <div id="vocab-list" class="vocab-list"></div>
+  </main>
+
+  <!-- REVIEW -->
+  <main id="view-review" class="view narrow" hidden>
+    <div id="review-box"></div>
+    <p class="hint">Space اظهر الإجابة · 1 نسيتها · 2 صعبة · 3 كويس · 4 سهلة · P اسمع</p>
+  </main>
+
+  <!-- PRACTICE -->
+  <main id="view-practice" class="view narrow" hidden>
+    <div class="practice-head">
+      <h2 id="practice-title" dir="auto"></h2>
+      <div class="seg">
+        <button data-pmode="cloze" class="on">املأ الفراغ</button>
+        <button data-pmode="recall">افتكر الجملة</button>
+      </div>
+    </div>
+    <div id="practice-box"></div>
   </main>
 
   <!-- WORD CARD -->
@@ -102,7 +129,10 @@
       <button id="wc-close" class="icon small">✕</button>
     </div>
     <div id="wc-body"></div>
-    <button id="wc-save" class="primary full">احفظ الكلمة</button>
+    <div class="wc-buttons">
+      <button id="wc-save" class="primary">احفظ الكلمة</button>
+      <button id="wc-known" class="ghost" title="الكلمات اللي تعرفها مش هتتعلّم كجديدة">أعرفها ✓</button>
+    </div>
   </div>
 
   <!-- MODAL (sentence explain / settings) -->
@@ -123,6 +153,21 @@
     </label>
     <label>لغة الترجمة
       <select name="target_lang"></select>
+    </label>
+    <label>مستواك في الإنجليزي (عشان نعلّم على الكلمات الجديدة عليك بس)
+      <select name="level">
+        <option value="a1">مبتدئ (A1)</option>
+        <option value="a2">أساسي (A2)</option>
+        <option value="b1">متوسط (B1)</option>
+        <option value="b2">فوق المتوسط (B2)</option>
+        <option value="c1">متقدم (C1)</option>
+      </select>
+    </label>
+    <label>تعليم الكلمة اللي بتتقال دلوقتي
+      <select name="karaoke">
+        <option value="1">شغّال</option>
+        <option value="0">مقفول</option>
+      </select>
     </label>
     <label>أسلوب الترجمة العربي
       <select name="translation_style">
@@ -154,6 +199,8 @@
     <button type="button" id="settings-save" class="primary full">حفظ</button>
   </template>
 
+  <script src="/static/player.js"></script>
   <script src="/static/app.js"></script>
+  <script src="/static/learn.js"></script>
 </body>
 </html>
