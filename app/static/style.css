@@ -188,7 +188,7 @@ body.list-open .watch { left: min(380px, 90vw); }
 .modal-box .close { position: absolute; top: 12px; left: 12px; }
 .modal-box h2 { margin-top: 0; }
 .modal-box label { display: block; margin-bottom: 14px; color: var(--muted); font-size: 14px; }
-.modal-box label select, .modal-box label input { display: block; width: 100%; margin-top: 6px; color: var(--text); }
+.modal-box label select, .modal-box label input, .modal-box label textarea { display: block; width: 100%; margin-top: 6px; color: var(--text); }
 .ex-src { direction: ltr; text-align: left; font-size: 20px; color: var(--accent); font-weight: 600; line-height: 1.4; }
 .ex-block { margin-top: 16px; line-height: 1.8; }
 .ex-block h4 { margin: 0 0 4px; color: var(--muted); font-weight: 500; font-size: 13px; }
@@ -206,3 +206,7 @@ body.list-open .watch { left: min(380px, 90vw); }
 .vocab-item .actions { display: flex; gap: 8px; margin-top: 10px; }
 .vocab-item .actions a { color: var(--accent); font-size: 13px; }
 
+
+textarea { font: inherit; color: inherit; background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; resize: vertical; }
+.caption-tgt .kept { color: #b9b2c6; cursor: pointer; border-radius: 4px; }
+.caption-tgt .kept:hover { background: rgba(255, 255, 255, 0.08); }

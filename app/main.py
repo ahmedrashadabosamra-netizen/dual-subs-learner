@@ -1,5 +1,6 @@
 """HTTP API + the web page."""
 import hashlib
+import json
 import logging
 from contextlib import asynccontextmanager
 
@@ -49,6 +50,9 @@ def status():
 
 
 class SettingsIn(BaseModel):
+    translation_style: str | None = None
+    keep_technical: str | None = None
+    keep_terms: str | None = None
     ollama_url: str | None = None
     model: str | None = None
     source_lang: str | None = None
@@ -103,6 +107,7 @@ def retry_video(video_id: str, retranslate: bool = False):
         raise HTTPException(status_code=404, detail="الفيديو مش موجود.")
     if retranslate:
         db.clear_translations(video_id)
+        db.update_video(video_id, glossary="")
     jobs.start(video_id)
     return db.get_video(video_id)
 
@@ -118,27 +123,42 @@ def delete_video(video_id: str):
 class WordIn(BaseModel):
     word: str
     sentence: str
+    video_id: str | None = None
 
 
 class SentenceIn(BaseModel):
     sentence: str
+    video_id: str | None = None
 
 
 def _cache_key(*parts) -> str:
     return hashlib.sha256("\x1f".join(parts).encode("utf-8")).hexdigest()
 
 
+def _opts(video_id):
+    settings = config.load_settings()
+    video = db.get_video(video_id) if video_id else None
+    glossary = []
+    if video and video.get("glossary"):
+        try:
+            glossary = json.loads(video["glossary"])
+        except ValueError:
+            pass
+    src = video["source_lang"] if video else None
+    tgt = video["target_lang"] if video else None
+    return settings, llm.TranslationOptions.from_settings(settings, src, tgt, glossary)
+
+
 @app.post("/api/explain/word")
 def explain_word(body: WordIn):
-    settings = config.load_settings()
+    settings, opts = _opts(body.video_id)
     client = llm.get_client(settings)
-    src, tgt = settings["source_lang"], settings["target_lang"]
-    key = _cache_key("word", src, tgt, body.word.lower(), body.sentence)
+    key = _cache_key("word", opts.src, opts.tgt, opts.cache_tag(), body.word.lower(), body.sentence)
     cached = db.cache_get(key)
     if cached:
         return cached
     try:
-        result = llm.explain_word(client, body.word, body.sentence, src, tgt)
+        result = llm.explain_word(client, body.word, body.sentence, opts)
     except llm.LLMError as exc:
         _llm_error(exc)
     db.cache_set(key, result)
@@ -147,15 +167,14 @@ def explain_word(body: WordIn):
 
 @app.post("/api/explain/sentence")
 def explain_sentence(body: SentenceIn):
-    settings = config.load_settings()
+    settings, opts = _opts(body.video_id)
     client = llm.get_client(settings)
-    src, tgt = settings["source_lang"], settings["target_lang"]
-    key = _cache_key("sentence", src, tgt, body.sentence)
+    key = _cache_key("sentence", opts.src, opts.tgt, opts.cache_tag(), body.sentence)
     cached = db.cache_get(key)
     if cached:
         return cached
     try:
-        result = llm.explain_sentence(client, body.sentence, src, tgt)
+        result = llm.explain_sentence(client, body.sentence, opts)
     except llm.LLMError as exc:
         _llm_error(exc)
     db.cache_set(key, result)

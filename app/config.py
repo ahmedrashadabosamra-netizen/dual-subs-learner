@@ -16,6 +16,9 @@ DEFAULT_SETTINGS = {
     "source_lang": "en",
     "target_lang": "ar",
     "whisper_model": "small",
+    "translation_style": "msa",  # msa = simple Modern Standard Arabic, egyptian = Egyptian colloquial
+    "keep_technical": "1",  # keep technical terms / jargon in English inside the translation
+    "keep_terms": "",  # extra words the user always wants left in English (comma or new line separated)
 }
 
 LANG_NAMES = {
@@ -55,8 +58,19 @@ def save_settings(changes: dict) -> dict:
     settings = load_settings()
     for key, value in changes.items():
         if key in DEFAULT_SETTINGS and value is not None:
-            settings[key] = str(value).strip()
+            settings[key] = str(value).strip()[:4000]
     ensure_dirs()
     with _lock:
         SETTINGS_PATH.write_text(json.dumps(settings, ensure_ascii=False, indent=2), encoding="utf-8")
     return settings
+
+
+def parse_terms(text: str):
+    """'API, deploy\nReact' -> ['API', 'deploy', 'React'] (deduplicated, order kept)."""
+    seen, out = set(), []
+    for raw in (text or "").replace("،", ",").replace("\n", ",").split(","):
+        term = raw.strip()
+        if term and term.lower() not in seen:
+            seen.add(term.lower())
+            out.append(term)
+    return out

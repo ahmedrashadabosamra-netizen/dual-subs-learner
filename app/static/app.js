@@ -322,8 +322,21 @@ function renderCaption(onlyTranslation = false) {
     $("#caption-src").innerHTML = html;
   }
   const tgt = $("#caption-tgt");
-  tgt.textContent = seg.translation || "…";
+  tgt.innerHTML = renderTranslation(seg.translation || "…");
   tgt.classList.toggle("hidden-tgt", !state.showTgt);
+}
+
+// English terms kept inside the translation get their own direction (so "الـ API" reads right)
+// and can be clicked like any other word.
+const LATIN_RUN_RE = /[A-Za-z][\w.+#'’\-]*(?:\s+[A-Za-z0-9][\w.+#'’\-]*)*/g;
+function renderTranslation(text) {
+  let html = "", last = 0;
+  for (const m of text.matchAll(LATIN_RUN_RE)) {
+    html += esc(text.slice(last, m.index));
+    html += `<bdi class="kept" data-word="${esc(m[0])}">${esc(m[0])}</bdi>`;
+    last = m.index + m[0].length;
+  }
+  return html + esc(text.slice(last));
 }
 
 function setActive(idx) {
@@ -382,6 +395,15 @@ $("#btn-autopause").addEventListener("click", toggleAutoPause);
 $("#btn-toggle-tgt").addEventListener("click", toggleTranslation);
 $("#btn-list").addEventListener("click", () => toggleTranscript());
 $("#transcript-close").addEventListener("click", () => toggleTranscript(false));
+$("#retranslate").addEventListener("click", async () => {
+  if (!state.video || !confirm("تترجم الفيديو ده من الأول بالإعدادات الحالية؟")) return;
+  await api(`/api/videos/${encodeURIComponent(state.video.id)}/retry?retranslate=true`, { method: "POST" });
+  state.video = await api(`/api/videos/${encodeURIComponent(state.video.id)}`);
+  renderTranscript();
+  renderCaption(true);
+  updateJobBanner();
+  schedulePoll();
+});
 
 function toggleTranscript(force) {
   const open = typeof force === "boolean" ? force : $("#transcript").hidden;
@@ -402,7 +424,11 @@ function wake() {
 }
 document.addEventListener("mousemove", wake);
 document.addEventListener("keydown", wake);
-$("#caption-tgt").addEventListener("click", () => { if (!state.showTgt) toggleTranslation(); });
+$("#caption-tgt").addEventListener("click", (e) => {
+  if (!state.showTgt) return toggleTranslation();
+  const term = e.target.closest(".kept");
+  if (term) openWordCard(term);
+});
 $("#speed").addEventListener("change", (e) => state.playerReady && state.player.setPlaybackRate(parseFloat(e.target.value)));
 $("#btn-explain").addEventListener("click", explainSentence);
 
@@ -459,7 +485,7 @@ async function openWordCard(span) {
 
   const req = ++wordRequest;
   try {
-    const info = await api("/api/explain/word", { method: "POST", body: { word, sentence: seg.text } });
+    const info = await api("/api/explain/word", { method: "POST", body: { word, sentence: seg.text, video_id: state.video.id } });
     if (req !== wordRequest) return;
     $("#wc-pos").textContent = info.pos;
     $("#wc-pos").hidden = !info.pos;
@@ -526,7 +552,7 @@ async function explainSentence() {
   if (state.playerReady) state.player.pauseVideo();
   openModal(`<div class="ex-src">${esc(seg.text)}</div><div class="loading">بنشرح الجملة</div>`);
   try {
-    const r = await api("/api/explain/sentence", { method: "POST", body: { sentence: seg.text } });
+    const r = await api("/api/explain/sentence", { method: "POST", body: { sentence: seg.text, video_id: state.video.id } });
     $("#modal-body").innerHTML = `
       <div class="ex-src">${esc(seg.text)}</div>
       <div class="ex-block"><h4>الترجمة</h4>${esc(r.translation || seg.translation || "")}</div>

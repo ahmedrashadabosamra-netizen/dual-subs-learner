@@ -76,6 +76,7 @@
     <aside id="transcript" class="transcript" hidden>
       <div class="transcript-head">
         <h3 id="watch-title">النص</h3>
+        <button id="retranslate" class="link" title="لو غيّرت إعدادات الترجمة">ترجم تاني</button>
         <button id="transcript-close" class="icon small">✕</button>
       </div>
       <div id="transcript-list" class="transcript-list"></div>
@@ -123,6 +124,21 @@
     <label>لغة الترجمة
       <select name="target_lang"></select>
     </label>
+    <label>أسلوب الترجمة العربي
+      <select name="translation_style">
+        <option value="msa">فصحى بسيطة</option>
+        <option value="egyptian">عامية مصرية</option>
+      </select>
+    </label>
+    <label>المصطلحات التقنية
+      <select name="keep_technical">
+        <option value="1">تفضل بالإنجليزي (API، framework، deploy…)</option>
+        <option value="0">تتترجم للعربي (الأسماء والماركات بس تفضل)</option>
+      </select>
+    </label>
+    <label>كلمات تفضل دايماً بالإنجليزي (افصل بينها بفاصلة)
+      <textarea name="keep_terms" rows="2" dir="ltr" placeholder="React, startup, marketing"></textarea>
+    </label>
     <label>حجم Whisper (للفيديوهات اللي من غير ترجمة)
       <select name="whisper_model">
         <option value="tiny">tiny (أسرع، أضعف)</option>
@@ -134,7 +150,7 @@
     <label>عنوان Ollama
       <input name="ollama_url" type="text" dir="ltr">
     </label>
-    <p class="muted">تغيير اللغة بيأثر على الفيديوهات الجديدة بس.</p>
+    <p class="muted">تغيير اللغة بيأثر على الفيديوهات الجديدة بس. ولو غيّرت أسلوب الترجمة، افتح الفيديو ودوس "ترجم تاني" في قائمة النص (L).</p>
     <button type="button" id="settings-save" class="primary full">حفظ</button>
   </template>
 

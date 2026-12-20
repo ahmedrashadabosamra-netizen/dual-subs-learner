@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS videos (
     message TEXT NOT NULL DEFAULT '',
     progress REAL NOT NULL DEFAULT 0,
     transcript_source TEXT NOT NULL DEFAULT '',
+    glossary TEXT NOT NULL DEFAULT '',
     created_at REAL NOT NULL
 );
 CREATE TABLE IF NOT EXISTS segments (
@@ -67,6 +68,10 @@ def init() -> None:
     config.ensure_dirs()
     with connect() as conn:
         conn.executescript(SCHEMA)
+        # upgrade databases made by older versions
+        cols = {r["name"] for r in conn.execute("PRAGMA table_info(videos)")}
+        if "glossary" not in cols:
+            conn.execute("ALTER TABLE videos ADD COLUMN glossary TEXT NOT NULL DEFAULT ''")
 
 
 # ---------- videos ----------

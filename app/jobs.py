@@ -1,4 +1,5 @@
 """Background processing of a video: get the text, then translate it batch by batch."""
+import json
 import logging
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -9,6 +10,7 @@ log = logging.getLogger("dual-subs")
 
 BATCH_SIZE = 12
 CONTEXT_LINES = 3
+CONTEXT_AFTER = 2
 
 # One video at a time: the local model is the bottleneck anyway.
 _executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="video-job")
@@ -51,22 +53,27 @@ def process(video_id: str) -> None:
     todo = [s for s in segments if not s["translation"]]
     total = len(segments)
     done = total - len(todo)
-    model_name = getattr(client, "model", "") or ""
-    db.update_video(video_id, status="translating", message="جاري الترجمة…", progress=done / max(total, 1))
+
+    if todo:
+        glossary = _glossary(video_id, client, segments, src, settings)
+        opts = llm.TranslationOptions.from_settings(settings, src, tgt, glossary, video["title"])
+        db.update_video(video_id, status="translating", message="جاري الترجمة…", progress=done / max(total, 1))
 
     for start_at in range(0, len(todo), BATCH_SIZE):
         batch = todo[start_at : start_at + BATCH_SIZE]
-        first = batch[0]["idx"]
-        context = [s["text"] for s in segments[max(0, first - CONTEXT_LINES) : first]]
+        first, last = batch[0]["idx"], batch[-1]["idx"]
+        before = [s["text"] for s in segments[max(0, first - CONTEXT_LINES) : first]]
+        after = [s["text"] for s in segments[last + 1 : last + 1 + CONTEXT_AFTER]]
         lines = [s["text"] for s in batch]
-        results = llm.translate_batch(client, lines, context, src, tgt)
-        # Anything the model skipped gets a second, single-line attempt.
+        results = llm.translate_batch(client, lines, opts, before, after)
+        # Anything the model skipped or garbled gets a second, single-line attempt.
         for i, value in enumerate(results):
             if value is None:
-                results[i] = llm.translate_one(client, lines[i], context + lines[:i], src, tgt) or "—"
+                retry = llm.translate_one(client, lines[i], opts, before + lines[:i], lines[i + 1 :] + after)
+                results[i] = retry or "—"
         db.set_translations(video_id, [(s["idx"], t) for s, t in zip(batch, results)])
         done += len(batch)
-        model_name = getattr(client, "model", "") or model_name
+        model_name = getattr(client, "model", "") or ""
         db.update_video(
             video_id,
             progress=done / max(total, 1),
@@ -101,6 +108,26 @@ def _transcribe(video_id: str, src: str, settings: dict) -> None:
         raise RuntimeError("ملقيناش أي كلام في الفيديو ده.")
     db.save_segments(video_id, segments)
     db.update_video(video_id, transcript_source=source)
+
+
+def _glossary(video_id: str, client, segments, src: str, settings: dict):
+    """Terms of this video that stay in English (names, jargon), found once and reused for every batch."""
+    video = db.get_video(video_id)
+    if video.get("glossary"):
+        try:
+            return json.loads(video["glossary"])
+        except ValueError:
+            pass
+    if str(settings.get("keep_technical", "1")) in ("0", "", "false"):
+        return []
+    db.update_video(video_id, status="translating", message="بنجهّز قائمة المصطلحات اللي هتفضل بالإنجليزي…")
+    try:
+        terms = llm.extract_terms(client, " ".join(s["text"] for s in segments), src)
+    except llm.LLMError as exc:
+        log.warning("Could not extract terms for %s: %s", video_id, exc)
+        terms = []
+    db.update_video(video_id, glossary=json.dumps(terms, ensure_ascii=False))
+    return terms
 
 
 def resume_unfinished() -> None:
